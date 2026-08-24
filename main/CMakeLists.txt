@@ -23,6 +23,7 @@ set(_main_priv_reqs
     lwip
     espnow_poc
     espnow_remote
+    pcm_tap
 )
 
 # Slim-build per-source gates. The PRIV_REQUIRES list above can't be made
