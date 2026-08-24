@@ -11,19 +11,19 @@ PcmTap g_microphone_tap;
 
 } // namespace
 
-std::uint32_t PcmTap::attach() noexcept {
-    lifecycle_.fetch_and(~kActiveBit, std::memory_order_acq_rel);
-    wait_for_producer();
+AttachResult PcmTap::attach() noexcept {
+    // Closing the old session first prevents a producer that has not yet won
+    // its entry CAS from entering. An already-entered producer keeps its bit
+    // until its one bounded attempt finishes; control never waits for it.
+    const std::uint32_t previous = lifecycle_.fetch_and(~kActiveBit, std::memory_order_acq_rel);
+    if ((previous & kProducerBit) != 0U) {
+        return AttachResult{.result = ControlResult::ProducerInFlight, .generation = 0};
+    }
 
-    clear_slots();
-    write_count_.store(0, std::memory_order_relaxed);
-    read_count_.store(0, std::memory_order_relaxed);
-    dropped_frames_.store(0, std::memory_order_relaxed);
-    dropped_samples_.store(0, std::memory_order_relaxed);
-    next_sample_sequence_ = 0;
+    reset_session();
 
     std::uint32_t generation_bits =
-        (lifecycle_.load(std::memory_order_relaxed) & kGenerationMask) + kGenerationIncrement;
+        (previous & kGenerationMask) + kGenerationIncrement;
     if (generation_bits == 0U) {
         generation_bits = kGenerationIncrement;
     }
@@ -31,15 +31,26 @@ std::uint32_t PcmTap::attach() noexcept {
     // Release makes the reset session state visible before a producer can
     // observe the active session.
     lifecycle_.store(generation_bits | kActiveBit, std::memory_order_release);
-    return generation_bits / kGenerationIncrement;
+    return AttachResult{
+        .result = ControlResult::Completed,
+        .generation = generation_bits / kGenerationIncrement,
+    };
 }
 
-void PcmTap::detach() noexcept {
-    // Once false is visible, no new producer may enter. A producer already in
-    // flight remains bounded to its one slot copy; only this control path waits.
-    lifecycle_.fetch_and(~kActiveBit, std::memory_order_acq_rel);
-    wait_for_producer();
+ControlResult PcmTap::detach() noexcept {
+    // Inactive becomes publication-visible on the first attempt, prohibiting
+    // new producer entry and consumer visibility. Cleanup is retryable so this
+    // control path cannot preempt an in-flight producer and spin indefinitely.
+    const std::uint32_t previous = lifecycle_.fetch_and(~kActiveBit, std::memory_order_acq_rel);
+    if ((previous & kProducerBit) != 0U) {
+        return ControlResult::ProducerInFlight;
+    }
 
+    reset_session();
+    return ControlResult::Completed;
+}
+
+void PcmTap::reset_session() noexcept {
     write_count_.store(0, std::memory_order_relaxed);
     read_count_.store(0, std::memory_order_relaxed);
     dropped_frames_.store(0, std::memory_order_relaxed);
@@ -114,19 +125,15 @@ TapStats PcmTap::stats() const noexcept {
     const bool active = (lifecycle & kActiveBit) != 0U;
     const std::uint32_t write = write_count_.load(std::memory_order_acquire);
     const std::uint32_t read = read_count_.load(std::memory_order_acquire);
+    const std::uint32_t observed_pending = write - read;
+    const std::uint32_t bounded_pending = observed_pending <= kCapacityFrames ? observed_pending : 0;
     return TapStats{
         .generation = (lifecycle & kGenerationMask) / kGenerationIncrement,
-        .pending_frames = active ? write - read : 0,
+        .pending_frames = active ? bounded_pending : 0,
         .dropped_frames = active ? dropped_frames_.load(std::memory_order_relaxed) : 0,
         .dropped_samples = active ? dropped_samples_.load(std::memory_order_relaxed) : 0,
         .active = active,
     };
-}
-
-void PcmTap::wait_for_producer() const noexcept {
-    while ((lifecycle_.load(std::memory_order_acquire) & kProducerBit) != 0U) {
-        // Consumer control path only. The producer never enters this wait.
-    }
 }
 
 void PcmTap::clear_slots() noexcept {

@@ -20,5 +20,5 @@ enable_testing()
 
 add_executable(pcm_tap_host_test test_pcm_tap.cpp)
 target_link_libraries(pcm_tap_host_test PRIVATE pcm_tap Threads::Threads)
-target_compile_options(pcm_tap_host_test PRIVATE -Wall -Wextra -Werror)
+target_compile_options(pcm_tap_host_test PRIVATE -Wall -Wextra -Werror -fno-access-control)
 add_test(NAME pcm_tap COMMAND pcm_tap_host_test)

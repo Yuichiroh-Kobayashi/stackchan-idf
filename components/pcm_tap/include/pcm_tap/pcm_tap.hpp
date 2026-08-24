@@ -25,6 +25,17 @@ enum class PublishResult {
     DroppedFull,
 };
 
+enum class ControlResult {
+    Completed,
+    ProducerInFlight,
+};
+
+struct AttachResult {
+    ControlResult result;
+    // Valid only when result is Completed.
+    std::uint32_t generation;
+};
+
 struct TapStats {
     std::uint32_t generation{};
     std::uint32_t pending_frames{};
@@ -36,9 +47,12 @@ struct TapStats {
 // Fixed-capacity single-producer/single-consumer PCM retention.
 //
 // The mic task is the sole producer. The future local D2B producer is the sole
-// consumer and also owns attach()/detach(); those control calls must not race
-// each other or try_pop(). detach() may briefly wait for the producer's current
-// bounded copy, but try_publish() never waits, retries, logs, or allocates.
+// consumer and also owns attach()/detach(); those control calls and try_pop()
+// must not be invoked concurrently by multiple consumers. Control attempts
+// never wait: ProducerInFlight means the caller must retry later. A detach
+// attempt makes the tap inactive immediately, while cleanup and zeroization
+// complete only when a later attempt observes the producer quiescent.
+// try_publish() never waits, retries, logs, or allocates.
 class PcmTap {
 public:
     PcmTap() noexcept = default;
@@ -46,11 +60,15 @@ public:
     PcmTap(const PcmTap&) = delete;
     PcmTap& operator=(const PcmTap&) = delete;
 
-    [[nodiscard]] std::uint32_t attach() noexcept;
-    void detach() noexcept;
+    [[nodiscard]] AttachResult attach() noexcept;
+    [[nodiscard]] ControlResult detach() noexcept;
 
     [[nodiscard]] PublishResult try_publish(const std::array<std::int16_t, kSamplesPerFrame>& samples) noexcept;
     [[nodiscard]] bool try_pop(PcmFrame& frame) noexcept;
+
+    // Diagnostic snapshot only: fields are loaded individually, not as one
+    // cross-field atomic transaction. pending_frames is always clamped to the
+    // fixed ring capacity during a concurrent lifecycle transition.
     [[nodiscard]] TapStats stats() const noexcept;
 
 private:
@@ -59,7 +77,7 @@ private:
     static constexpr std::uint32_t kGenerationIncrement = 1U << 2;
     static constexpr std::uint32_t kGenerationMask = ~(kActiveBit | kProducerBit);
 
-    void wait_for_producer() const noexcept;
+    void reset_session() noexcept;
     void clear_slots() noexcept;
 
     std::array<PcmFrame, kCapacityFrames> slots_{};
