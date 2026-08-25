@@ -43,6 +43,7 @@
 #include "i2c_dump.hpp"
 #include "led_task.hpp"
 #include "mic_lip_sync_task.hpp"
+#include "pcm_tap_physical_probe.hpp"
 #include "asr_probe.hpp"
 #include "qr_task.hpp"
 #include "render_task.hpp"
@@ -899,6 +900,10 @@ extern "C" void app_main()
                  static_cast<int>(cfg.openai_enabled),
                  static_cast<int>(cfg.jtts_idle_enabled));
     }
+    // S2-B test-only instrumentation. The probe task is created only after
+    // the existing mic-lip task and only for the explicit MicLipSync mode.
+    stackchan::app::start_pcm_tap_physical_probe(
+        cfg.operation_mode == stackchan::config::OperationMode::MicLipSync);
 
     // Channel /mcp/events bring-up — deferred until after conv-task is created
     // so the conv-task's seg_buf_ alloc (3 × 8 KB internal-RAM contiguous) and
