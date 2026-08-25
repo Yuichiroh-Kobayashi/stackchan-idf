@@ -23,7 +23,8 @@ namespace {
 
 constexpr const char* kTag = "s2b-probe";
 constexpr const char* kTaskName = "pcm-tap-probe";
-constexpr std::uint32_t kProbeStackBytes = 4096;
+constexpr std::uint32_t kProbeStackBytes = 8192;
+constexpr UBaseType_t kProbeMinStackHwmBytes = 2048;
 constexpr UBaseType_t kProbePriority = tskIDLE_PRIORITY + 1;
 constexpr BaseType_t kProbeCore = 0;
 constexpr std::int64_t kP0DurationUs = 10'000'000;
@@ -139,6 +140,10 @@ void log_resource_snapshot(const char* phase)
              static_cast<unsigned>(psram_free),
              static_cast<unsigned>(psram_largest),
              static_cast<unsigned>(probe_hwm_bytes));
+    if (probe_hwm_bytes < kProbeMinStackHwmBytes) {
+        fail_and_stop("STACKCHAN_S2B_PROBE_STACK_MARGIN_FAILED",
+                      "probe stack high-water mark below 2048 bytes");
+    }
     if (mic_lip == nullptr) {
         ESP_LOGW(kTag, "MIC_LIP_HWM_NOT_AVAILABLE");
     } else {
