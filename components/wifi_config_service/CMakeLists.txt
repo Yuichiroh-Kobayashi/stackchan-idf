@@ -16,7 +16,6 @@ set(_wifi_config_service_srcs
 set(_wifi_config_service_requires tl_expected config_service avatar_vm esp_http_server)
 if(CONFIG_STACKCHAN_D2B_ENABLED)
     list(APPEND _wifi_config_service_srcs "d2b_http_adapter.cpp")
-    list(APPEND _wifi_config_service_requires d2b_stream d2b_synthetic_source)
 endif()
 
 idf_component_register(
@@ -26,6 +25,8 @@ idf_component_register(
     PRIV_INCLUDE_DIRS "."
     REQUIRES ${_wifi_config_service_requires}
     PRIV_REQUIRES
+        d2b_stream
+        d2b_synthetic_source
         esp_https_ota
         esp_app_format
         app_update
