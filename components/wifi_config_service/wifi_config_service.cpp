@@ -3,7 +3,12 @@
 
 #include <wifi_config_service/wifi_config_service.hpp>
 
+#include <sdkconfig.h>
+
 #include "http_handlers.hpp"
+#if CONFIG_STACKCHAN_D2B_ENABLED
+#include "d2b_http_adapter.hpp"
+#endif
 
 #include <cstdio>
 #include <cstring>
@@ -129,7 +134,7 @@ tl::expected<httpd_handle_t, Error> start_http_server()
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 80;
     // Wide enough to hold all the /api/* + /mcp/* routes plus headroom for
-    // future growth. register_handlers() currently registers 64 routes
+    // future growth. register_handlers() currently registers 65 routes
     // (grep '    add(server,' http_handlers.cpp); a stale 48 here silently
     // dropped the last 3 (/mcp/balloon, /mcp/state, /mcp/events) with
     // "no slots left". esp_http_server allocates the slot table at
@@ -162,7 +167,12 @@ tl::expected<httpd_handle_t, Error> start_http_server()
     // downloads from Pages and POSTs the bytes to /api/hmm-voice), so this task
     // no longer needs the TLS headroom — only the parser's ~10 KiB.
     cfg.stack_size = 12288;
-    cfg.lru_purge_enable = true;
+    cfg.lru_purge_enable = !CONFIG_STACKCHAN_D2B_ENABLED;
+#if CONFIG_STACKCHAN_D2B_ENABLED
+    // No prior close callback is configured in this service. IDF v5.5.4
+    // requires a custom callback to close every socket itself.
+    cfg.close_fn = d2b_http::session_close;
+#endif
     // 2 sockets: SSE long-poll (held open by the Channel adapter) + one
     // regular slot for /api/*, /mcp/say, /mcp/state, etc. esp_http_server
     // allocates ~4-8 KB of internal RAM per socket, so each extra slot eats
@@ -205,6 +215,13 @@ void init_task(void* arg)
     }
     g_server = *server;
     http::register_handlers(g_server, *current);
+#if CONFIG_STACKCHAN_D2B_ENABLED
+    if (!d2b_http::register_routes(g_server)) {
+        // The adapter unregisters every route it added and creates no D2B
+        // task on failure. Existing 65 routes and this server remain intact.
+        ESP_LOGE(kTag, "D2B routes unavailable; fail closed");
+    }
+#endif
 
     // Belt-and-braces seed of the STA-connected flag. notify_wifi_connected()
     // (from IP_EVENT_STA_GOT_IP) can fire ~4 s before we reach this point;

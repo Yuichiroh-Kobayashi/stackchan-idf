@@ -6,17 +6,25 @@
 # instead of GATT attribute reads/writes. mDNS publishes the hostname and
 # `_stackchan-config._tcp.local` service for browser discovery.
 
-idf_component_register(
-    SRCS
+set(_wifi_config_service_srcs
         "wifi_config_service.cpp"
         "http_handlers.cpp"
         "mcp_events.cpp"
         "release_ota.cpp"
         "https_fetch.cpp"
-        "voice_fetch.cpp"
+        "voice_fetch.cpp")
+set(_wifi_config_service_requires tl_expected config_service avatar_vm esp_http_server)
+if(CONFIG_STACKCHAN_D2B_ENABLED)
+    list(APPEND _wifi_config_service_srcs "d2b_http_adapter.cpp")
+    list(APPEND _wifi_config_service_requires d2b_stream d2b_synthetic_source)
+endif()
+
+idf_component_register(
+    SRCS
+        ${_wifi_config_service_srcs}
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "."
-    REQUIRES tl_expected config_service avatar_vm esp_http_server
+    REQUIRES ${_wifi_config_service_requires}
     PRIV_REQUIRES
         esp_https_ota
         esp_app_format

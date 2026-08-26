@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: BSL-1.0
 
 #include "wifi_config_service/mcp_events.hpp"
+#include "sdkconfig.h"
+#if CONFIG_STACKCHAN_D2B_ENABLED
+#include <d2b_stream/sse_exclusion.hpp>
+#endif
 
 #include <array>
 #include <atomic>
@@ -15,8 +19,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-
-#include "sdkconfig.h"
 
 namespace stackchan::wifi_config::mcp_events {
 
@@ -48,6 +50,20 @@ ConvStatusGetter g_conv_getter = nullptr;
 // the current one, which is how we hand off cleanly if a second adapter
 // connects mid-stream.
 std::atomic<std::uint32_t> g_subscriber_id{0};
+#if CONFIG_STACKCHAN_D2B_ENABLED
+portMUX_TYPE g_sse_lock = portMUX_INITIALIZER_UNLOCKED;
+d2b::SseExclusion g_exclusion;
+#endif
+
+#if CONFIG_STACKCHAN_D2B_ENABLED
+bool sse_send_allowed()
+{
+    taskENTER_CRITICAL(&g_sse_lock);
+    const bool allowed = g_exclusion.sse_may_send();
+    taskEXIT_CRITICAL(&g_sse_lock);
+    return allowed;
+}
+#endif
 
 void format_frame(std::string_view type, std::string_view payload, Frame& out)
 {
@@ -132,12 +148,33 @@ void sse_worker_task(void* arg)
     // before the first real event lands. Without this, curl shows nothing
     // until the first event arrives, which is confusing during testing.
     constexpr char kHello[] = ": stackchan mcp-events stream open\n\n";
-    bool alive = (httpd_resp_send_chunk(req, kHello, sizeof(kHello) - 1) == ESP_OK);
+#if CONFIG_STACKCHAN_D2B_ENABLED
+    bool alive = sse_send_allowed() &&
+                 httpd_resp_send_chunk(req, kHello, sizeof(kHello) - 1) == ESP_OK;
+#else
+    bool alive = httpd_resp_send_chunk(req, kHello, sizeof(kHello) - 1) == ESP_OK;
+#endif
 
     // 15 s heartbeat tick. Cloudflare Tunnel idle-closes around 100 s with
     // no traffic, and even a busy session benefits from regular liveness
     // pings (so a half-open TCP shows up promptly as a chunk-send failure).
     constexpr TickType_t kReceiveTimeout = pdMS_TO_TICKS(15'000);
+#if CONFIG_STACKCHAN_D2B_ENABLED
+    // A zero-length private queue record wakes this task immediately when D2B
+    // takes ownership. It is never rendered as an SSE payload.
+    while (alive && g_subscriber_id.load(std::memory_order_acquire) == my_id) {
+        Frame f{};
+        if (xQueueReceive(g_queue, &f, kReceiveTimeout) == pdTRUE) {
+            if (!sse_send_allowed()) break;
+            if (f.len == 0) continue;
+            if (httpd_resp_send_chunk(req, f.buf, f.len) != ESP_OK) break;
+        } else {
+            if (!sse_send_allowed()) break;
+            constexpr char kKeep[] = ": keepalive\n\n";
+            if (httpd_resp_send_chunk(req, kKeep, sizeof(kKeep) - 1) != ESP_OK) break;
+        }
+    }
+#else
     while (alive && g_subscriber_id.load(std::memory_order_acquire) == my_id) {
         Frame f{};
         if (xQueueReceive(g_queue, &f, kReceiveTimeout) == pdTRUE) {
@@ -147,8 +184,16 @@ void sse_worker_task(void* arg)
             if (httpd_resp_send_chunk(req, kKeep, sizeof(kKeep) - 1) != ESP_OK) break;
         }
     }
+#endif
     httpd_resp_send_chunk(req, nullptr, 0);
     httpd_req_async_handler_complete(req);
+#if CONFIG_STACKCHAN_D2B_ENABLED
+    // Completion is acknowledged only after the asynchronous request is
+    // complete; pre-handshake retries may reserve D2B after this transition.
+    taskENTER_CRITICAL(&g_sse_lock);
+    (void)g_exclusion.worker_complete();
+    taskEXIT_CRITICAL(&g_sse_lock);
+#endif
     vTaskDelete(nullptr);
 }
 
@@ -156,7 +201,22 @@ void sse_worker_task(void* arg)
 
 esp_err_t run_stream(httpd_req_t* req)
 {
+#if CONFIG_STACKCHAN_D2B_ENABLED
+    taskENTER_CRITICAL(&g_sse_lock);
+    const bool can_start = g_exclusion.begin_sse();
+    taskEXIT_CRITICAL(&g_sse_lock);
+    if (!can_start) {
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_send(req, nullptr, 0);
+        return ESP_OK;
+    }
+#endif
     if (g_queue == nullptr) {
+#if CONFIG_STACKCHAN_D2B_ENABLED
+        taskENTER_CRITICAL(&g_sse_lock);
+        (void)g_exclusion.worker_complete();
+        taskEXIT_CRITICAL(&g_sse_lock);
+#endif
         httpd_resp_set_status(req, "503 Service Unavailable");
         httpd_resp_send(req, nullptr, 0);
         return ESP_OK;
@@ -171,6 +231,11 @@ esp_err_t run_stream(httpd_req_t* req)
     httpd_req_t* async_req = nullptr;
     esp_err_t err = httpd_req_async_handler_begin(req, &async_req);
     if (err != ESP_OK) {
+#if CONFIG_STACKCHAN_D2B_ENABLED
+        taskENTER_CRITICAL(&g_sse_lock);
+        (void)g_exclusion.worker_complete();
+        taskEXIT_CRITICAL(&g_sse_lock);
+#endif
         ESP_LOGE(kTag, "async_handler_begin failed: %s", esp_err_to_name(err));
         return ESP_FAIL;
     }
@@ -182,6 +247,11 @@ esp_err_t run_stream(httpd_req_t* req)
                                 tskIDLE_PRIORITY + 1, nullptr, 0) != pdPASS) {
         ESP_LOGE(kTag, "sse_worker_task create failed");
         httpd_req_async_handler_complete(async_req);
+#if CONFIG_STACKCHAN_D2B_ENABLED
+        taskENTER_CRITICAL(&g_sse_lock);
+        (void)g_exclusion.worker_complete();
+        taskEXIT_CRITICAL(&g_sse_lock);
+#endif
         return ESP_FAIL;
     }
     return ESP_OK;
@@ -262,5 +332,48 @@ void publish_say_done()
 {
     publish("say_done", "");
 }
+
+#if CONFIG_STACKCHAN_D2B_ENABLED
+bool acquire_for_d2b()
+{
+    taskENTER_CRITICAL(&g_sse_lock);
+    const auto admission = g_exclusion.request_d2b();
+    taskEXIT_CRITICAL(&g_sse_lock);
+    if (admission == d2b::SseExclusion::Admission::denied) return false;
+    if (admission == d2b::SseExclusion::Admission::waiting_for_worker) {
+        // Invalidate the subscriber and wake it without formatting an event.
+        ++g_subscriber_id;
+        if (g_queue != nullptr) {
+            Frame wake{};
+            (void)xQueueSend(g_queue, &wake, 0);
+        }
+        return false;
+    }
+    return true;
+}
+
+bool commit_d2b()
+{
+    taskENTER_CRITICAL(&g_sse_lock);
+    const bool committed = g_exclusion.commit_d2b();
+    taskEXIT_CRITICAL(&g_sse_lock);
+    return committed;
+}
+
+void release_for_d2b()
+{
+    taskENTER_CRITICAL(&g_sse_lock);
+    (void)g_exclusion.release_d2b();
+    taskEXIT_CRITICAL(&g_sse_lock);
+}
+
+bool excluded_for_d2b()
+{
+    taskENTER_CRITICAL(&g_sse_lock);
+    const bool excluded = g_exclusion.excluded();
+    taskEXIT_CRITICAL(&g_sse_lock);
+    return excluded;
+}
+#endif
 
 } // namespace stackchan::wifi_config::mcp_events

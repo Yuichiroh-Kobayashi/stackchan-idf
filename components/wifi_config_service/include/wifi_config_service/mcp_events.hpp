@@ -65,4 +65,13 @@ void publish_touch_stroke(std::string_view direction);
 void publish_say_done();
 // conversation_state is published internally by the monitor task on change.
 
+// D2B and the single SSE subscriber share the two-socket server budget. D2B
+// takes exclusive ownership before its WebSocket setup and releases it on any
+// failed setup or disconnect. These APIs intentionally stay in this module so
+// neither transport reaches into the other's task bookkeeping.
+bool acquire_for_d2b();
+bool commit_d2b();
+void release_for_d2b();
+bool excluded_for_d2b();
+
 } // namespace stackchan::wifi_config::mcp_events

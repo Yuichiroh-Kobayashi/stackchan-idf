@@ -96,6 +96,24 @@ jobs:
           cmake --build build-san
           ctest --test-dir build-san --output-on-failure
 
+      # --- d2b_stream: protocol core + deterministic PCM source -----------
+      - name: d2b_stream host tests
+        working-directory: components/d2b_stream/test/host
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+      - name: d2b_stream host tests (ASan + UBSan)
+        working-directory: components/d2b_stream/test/host
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-san -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
+          cmake --build build-san
+          ctest --test-dir build-san --output-on-failure
+
       # --- jtts: existing vowel-synthesis test ----------------------------
       # jtts/test/host predates ctest wiring, so drive its executable directly.
       - name: jtts host tests
