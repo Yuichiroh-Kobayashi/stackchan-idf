@@ -14,6 +14,8 @@
 
 #include <M5Unified.h>
 
+#include <pcm_tap/pcm_tap.hpp>
+
 #include <esp_dsp.h>
 #include <dsps_fft2r.h>
 
@@ -302,6 +304,10 @@ void mic_lip_sync_task_entry(void* arg)
         for (int i = 0; i < 100 && M5.Mic.isRecording(); ++i) {
             vTaskDelay(pdMS_TO_TICKS(2));
         }
+
+        // Retain raw capture only when an explicit local consumer attached.
+        // The bounded tap result never changes the existing lip-sync path.
+        (void)pcm_tap::microphone_tap().try_publish(buf);
 
         // Pull the calibration sliders. Both are integer percent (100 = 1.0x).
         // Clamp to a sane range so a corrupted NVS slot can't divide-by-zero
