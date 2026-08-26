@@ -1,0 +1,21 @@
+menu "Stack-chan D2B transport"
+
+    config STACKCHAN_D2B_ENABLED
+        bool "Enable D2B transport"
+        default n
+        select HTTPD_WS_SUPPORT
+        select HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT
+        help
+            Register the read-only d2b-stream v0.1 endpoints on the existing
+            port-80 HTTP server. Disabled builds add no routes, tasks, queues,
+            serial markers, LRU changes, or SSE behavior changes.
+
+    config STACKCHAN_D2B_SYNTHETIC_SOURCE
+        bool "Enable synthetic signed PCM source"
+        default n
+        depends on STACKCHAN_D2B_ENABLED
+        help
+            Select the deterministic 16 kHz mono qualification source. This
+            source never accesses M5.Mic, PcmTap, or real microphone data.
+
+endmenu
