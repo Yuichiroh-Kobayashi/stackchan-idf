@@ -3,8 +3,11 @@
 ## 目的
 
 StackchanのAP参加、HTTP、D2B WebSocketを順に切り分ける。
-共通の時計・保存・人待ちの扱いは[D2Bの実務手順](https://github.com/Yuichiroh-Kobayashi/Device-to-Browser-Data-Streaming/issues/8)、
-browser操作は[Viewerの接続手順](https://github.com/Yuichiroh-Kobayashi/Device-to-Browser-Viewer/issues/17)を参照する。
+共通の時計・保存・人待ちの扱いは[D2Bの実務手順][common-observation]、
+browser操作は[Viewerの接続手順][viewer-observation]を参照する。
+参照先は[D2B PR #9](https://github.com/Yuichiroh-Kobayashi/Device-to-Browser-Data-Streaming/pull/9)と
+[Viewer PR #19](https://github.com/Yuichiroh-Kobayashi/Device-to-Browser-Viewer/pull/19)の未merge文書を
+commit固定で示す。運用時は承認された文書revisionを実行設定へ指定する。
 この文書は実機操作の許可を与えるものではなく、実機確認結果でもない。
 
 - [ ] boardとFirmware、D2B有効設定、操作許可、停止条件を確認した。
@@ -23,7 +26,7 @@ boardに合ったFirmwareとELFを実行設定で指定する。D2Bは
 port名だけで対象を決めず、製品と接続interfaceを一意に対応付ける。
 WindowsがUSBを所有する場合は、Windows-native runtimeとNTFS保存先を準備する。
 観測器・IDE monitor・自動再接続terminalを重ねて起動しない。
-[Windows/WSLの観測guide](https://github.com/Yuichiroh-Kobayashi/VAMeter-Edu/blob/main/docs/development/wsl-windows-serial-observation.md)
+[Windows/WSLの観測guide](https://github.com/Yuichiroh-Kobayashi/VAMeter-Edu/blob/d38ca2de676539e5a387c2d4ed7f7869a60e6b6f/docs/development/wsl-windows-serial-observation.md)
 の一読者・active file非追尾の注意を適用する。
 
 開発時の単純なmonitorには、ESP-IDFと同じ環境にある`esp_idf_monitor`を使える。
@@ -93,12 +96,19 @@ resetや再openを繰り返して原因を探さず、原本を保存し、次�
 
 ## 終了と保存
 
-試験終了を記録し、通信clientを手順どおり停止する。許可された後片付け後に観測器を終了し、
-writerのflush/closeと最終結果を確認してから、file数・byte数・SHA-256を保存する。
-AP停止が許可されていれば、AtomはAP画面で同じ5秒操作、touch機は「AP モード（停止）」を使う。
-操作やnetwork設定を戻した結果も残す。
+宣言した判定対象区間の終了と理由を記録し、正常停止・owner解放を期限・停止条件まで観測する。
+同じ記録単位に含める、許可済みの後片付け・network設定復元とその記録を完了する。
+AP停止を含む場合、AtomはAP画面で同じ5秒操作、touch機は「AP モード（停止）」を使う。
+その後は[共通手順の「終了と保存」][common-finalization]に従い、新規取得の停止、
+有効な書込みhandleでのfinalization、writer・最終summaryの終了確認、inventory/checksum・照合・封印を行う。
+強制終了や保存失敗は不完全な記録として残す。封印後にAP停止や設定復元を行う設計では、
+その結果を封印対象外の別記録へ保存すると事前に定める。
 
 認証値、個体情報、個人path、学校情報を除いた短い報告だけを公開する。
 HOST確認・build確認・実機未確認を分け、過去の失敗は変更しない。
 sourceや環境を変えた後は新しいbuildと実行設定をレビューし、過去candidateの
 書込みcommandや期待SHAを流用しない。
+
+[common-observation]: https://github.com/Yuichiroh-Kobayashi/Device-to-Browser-Data-Streaming/blob/08751ca9b2201916c817096925286f1e675e0bf2/docs/qualification/practical-observation.md
+[common-finalization]: https://github.com/Yuichiroh-Kobayashi/Device-to-Browser-Data-Streaming/blob/08751ca9b2201916c817096925286f1e675e0bf2/docs/qualification/practical-observation.md#終了と保存
+[viewer-observation]: https://github.com/Yuichiroh-Kobayashi/Device-to-Browser-Viewer/blob/ed3d3206c1497db299b3430138bafce52b0b38ef/docs/development/ap-browser-observation.md
