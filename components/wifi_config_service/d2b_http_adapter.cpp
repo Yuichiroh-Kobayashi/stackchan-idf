@@ -11,6 +11,7 @@
 
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -31,6 +32,10 @@ namespace {
 constexpr const char* kTag = "d2b-http";
 constexpr std::size_t kAcquisitionCapacity = 4;
 constexpr std::size_t kOutputCapacity = 2;
+// Rejection is a terminal, bounded operation on this plain-HTTP service.
+// Covers the 2049-byte boundary case without allocating attacker-sized storage.
+constexpr std::size_t kRejectedPayloadCapacity = 4096;
+constexpr std::int64_t kRejectedReceiveBudgetUs = 250000;
 
 enum class OutputKind : std::uint8_t { data, stream_end, stream_stopped };
 
@@ -83,6 +88,7 @@ struct Service {
     bool close_queued{};
     int close_fd{-1};
     std::uint32_t close_generation{};
+    std::int64_t reject_receive_deadline_us{}; // HTTP server task only
     std::atomic<bool> available{false};
     std::atomic<std::uint64_t> producer_drop_count{0};
     std::atomic<std::uint64_t> output_drop_count{0};
@@ -587,18 +593,81 @@ esp_err_t send_control(httpd_req_t* req, httpd_ws_frame_t& frame,
     return httpd_ws_send_frame(req, &frame);
 }
 
+int receive_rejected_payload(httpd_handle_t, int fd, char* buffer,
+                             std::size_t length, int flags)
+{
+    // The per-session override is used only until the failed handler closes
+    // this socket. IDF still handles its pending bytes and frame unmasking.
+    // SO_RCVTIMEO alone would restart the timeout on every short read.
+    for (;;) {
+        const auto remaining = g.reject_receive_deadline_us - esp_timer_get_time();
+        if (remaining <= 0) return HTTPD_SOCK_ERR_TIMEOUT;
+        timeval timeout{};
+        timeout.tv_sec = remaining / 1000000;
+        timeout.tv_usec = remaining % 1000000;
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(fd, &readable);
+        const int ready = select(fd + 1, &readable, nullptr, nullptr, &timeout);
+        if (ready == 0) return HTTPD_SOCK_ERR_TIMEOUT;
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            return HTTPD_SOCK_ERR_FAIL;
+        }
+        const int received = recv(fd, buffer, length, flags | MSG_DONTWAIT);
+        if (received >= 0) return received;
+        if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)
+            return HTTPD_SOCK_ERR_FAIL;
+    }
+}
+
+esp_err_t consume_rejected_payload(httpd_req_t* req, httpd_ws_frame_t frame)
+{
+    if (frame.len == 0) return ESP_OK;
+    if (frame.len > kRejectedPayloadCapacity) return ESP_ERR_INVALID_SIZE;
+    g.reject_receive_deadline_us = esp_timer_get_time() + kRejectedReceiveBudgetUs;
+    const auto installed = httpd_sess_set_recv_override(
+        req->handle, httpd_req_to_sockfd(req), receive_rejected_payload);
+    if (installed != ESP_OK) return installed;
+    std::array<std::uint8_t, kRejectedPayloadCapacity> discard{};
+    frame.payload = discard.data();
+    // One full-frame read, never a sequence of fabricated chunk reads.
+    return httpd_ws_recv_frame(req, &frame, discard.size());
+}
+
 esp_err_t reject_control(httpd_req_t* req, httpd_ws_frame_t& frame,
-                         d2b::ControlError error)
+                         d2b::ControlError error, bool payload_unread = false)
 {
     char response[160];
     const int length = std::snprintf(
         response, sizeof(response),
         "{\"type\":\"error\",\"code\":\"%s\",\"message\":\"request rejected\"}",
         d2b::control_error_code(error));
+    httpd_ws_frame_t response_frame{};
+    esp_err_t sent = ESP_FAIL;
+    esp_err_t consumed = ESP_OK;
+    esp_err_t close_sent = ESP_FAIL;
     if (length > 0 && static_cast<std::size_t>(length) < sizeof(response)) {
-        (void)send_control(req, frame, response, static_cast<std::size_t>(length));
+        sent = send_control(req, response_frame, response, static_cast<std::size_t>(length));
     }
-    release_session();
+    if (sent == ESP_OK) {
+        if (payload_unread) consumed = consume_rejected_payload(req, frame);
+        // Error then Close on the same stream. A successful send is not proof
+        // of peer receipt, particularly after a receive timeout/capacity limit.
+        std::array<std::uint8_t, 2> code{
+            0x03, static_cast<std::uint8_t>(
+                      error == d2b::ControlError::frame_too_large ? 0xf1 : 0xf0)};
+        httpd_ws_frame_t closing{};
+        closing.type = HTTPD_WS_TYPE_CLOSE;
+        closing.payload = code.data();
+        closing.len = code.size();
+        close_sent = httpd_ws_send_frame(req, &closing);
+    }
+    ESP_LOGW(kTag, "reject opcode=%u length=%u error=%s send=%d receive=%d close=%d",
+             static_cast<unsigned>(frame.type), static_cast<unsigned>(frame.len),
+             d2b::control_error_code(error), sent, consumed, close_sent);
+    // IDF v5.5.4 closes failed WS handlers via close_fn. Keep ownership until
+    // that callback closes the socket, including every send/receive failure.
     return ESP_FAIL;
 }
 
@@ -631,23 +700,21 @@ esp_err_t stream(httpd_req_t* req)
 
     httpd_ws_frame_t frame{};
     if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK) {
-        release_session();
         return ESP_FAIL;
     }
     // With handle_ws_control_frames=false, IDF v5.5.4 handles PING/PONG/CLOSE.
     if (frame.type == HTTPD_WS_TYPE_BINARY) {
-        return reject_control(req, frame, d2b::ControlError::invalid_message);
+        return reject_control(req, frame, d2b::ControlError::invalid_message, true);
     }
 
     if (frame.len > d2b::kMaximumControlMessageSize) {
-        return reject_control(req, frame, d2b::ControlError::frame_too_large);
+        return reject_control(req, frame, d2b::ControlError::frame_too_large, true);
     }
 
     std::array<std::uint8_t, d2b::kMaximumControlMessageSize> part{};
     if (frame.len != 0) {
         frame.payload = part.data();
         if (httpd_ws_recv_frame(req, &frame, part.size()) != ESP_OK) {
-            release_session();
             return ESP_FAIL;
         }
     }
@@ -692,7 +759,6 @@ esp_err_t stream(httpd_req_t* req)
 
     if (!result.reply.empty()) {
         if (send_control(req, frame, result.reply.data(), result.reply.size()) != ESP_OK) {
-            release_session();
             return ESP_FAIL;
         }
         taskENTER_CRITICAL(&g.lock);
@@ -705,7 +771,6 @@ esp_err_t stream(httpd_req_t* req)
     if (result.start) {
         auto id = g.ids.allocate();
         if (!id) {
-            release_session();
             return ESP_FAIL;
         }
         char started[320];
@@ -717,7 +782,6 @@ esp_err_t stream(httpd_req_t* req)
             "\"samples_per_frame\":256},\"stream_id\":%u}", static_cast<unsigned>(*id));
         if (length <= 0 || static_cast<std::size_t>(length) >= sizeof(started) ||
             send_control(req, frame, started, static_cast<std::size_t>(length)) != ESP_OK) {
-            release_session();
             return ESP_FAIL;
         }
         lock_pcm();
@@ -732,7 +796,6 @@ esp_err_t stream(httpd_req_t* req)
         const bool started_state = g.lifecycle.stream_started(*id);
         taskEXIT_CRITICAL(&g.lock);
         if (!started_state) {
-            release_session();
             return ESP_FAIL;
         }
         xTaskNotifyGive(g.producer_task);
@@ -761,8 +824,8 @@ void close_fn(httpd_handle_t, int fd)
         g.close_fd = -1;
     }
     taskEXIT_CRITICAL(&g.lock);
-    if (owner || provisional) release_session();
     close(fd);
+    if (owner || provisional) release_session();
 }
 
 bool start_resources()

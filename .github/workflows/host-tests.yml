@@ -1,7 +1,8 @@
 name: Host Unit Tests
 
-# ESP-IDF independent unit tests that build with a plain gcc + cmake toolchain
-# on ubuntu-latest — no ESP-IDF container, no cross toolchain. These cover the
+# Host unit tests that build with a plain gcc + cmake toolchain
+# on ubuntu-latest — no ESP-IDF container or cross toolchain. The adapter test
+# additionally compiles the real SDK WebSocket source with HOST shims. These cover the
 # pure-logic parts of the firmware (avatar bytecode VM decode/execute, SCS0009
 # servo protocol framing/checksum/parse, jtts vowel synthesis) and run on every
 # push / PR so regressions surface long before a tagged firmware build.
@@ -123,3 +124,14 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
           ./build/jtts_test_vowels
+
+      - name: D2B HTTP adapter with ESP-IDF WebSocket implementation
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v5.5.4 https://github.com/espressif/esp-idf.git "$RUNNER_TEMP/idf-ws"
+          cmake -S components/wifi_config_service/test/host -B build-adapter -G Ninja \
+            -DIDF_PATH="$RUNNER_TEMP/idf-ws" -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
+          cmake --build build-adapter
+          ctest --test-dir build-adapter --output-on-failure
