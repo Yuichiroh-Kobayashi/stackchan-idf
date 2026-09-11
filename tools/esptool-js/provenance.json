@@ -1,0 +1,17 @@
+{
+  "package": "esptool-js",
+  "version": "0.6.0",
+  "upstream_repository": "https://github.com/espressif/esptool-js",
+  "upstream_tag": "v0.6.0",
+  "upstream_commit": "9de1d0d8673f8ef05fdf9bcbd1d39f37c2ec9690",
+  "package_url": "https://registry.npmjs.org/esptool-js/-/esptool-js-0.6.0.tgz",
+  "package_sha256": "57323d793c453756569519be2a67e435b52fceae1b2c81b0a3dac414ee9a3859",
+  "package_integrity": "sha512-ZyuSBXvmS+4DRKM6GrDHfCscnq3YSNlRfM+Zw0DoS7uC3SdkyC262s/ji4MjDYVmMH8SE2BiYx3/dZ1J23Xiew==",
+  "archive_member": "package/bundle.js",
+  "bundle_bytes": 217616,
+  "bundle_sha256": "7c361337d5bba7271cb0d9741f165a3b87137ff9284c13f112a6e197c48cd0da",
+  "tracked_destination": "docs/esptool.js",
+  "verification_scope": "official-release-bundle-byte-comparison",
+  "source_rebuild": "NOT RUN",
+  "physical_flash": "NOT RUN"
+}
