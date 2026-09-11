@@ -21,6 +21,8 @@ Pages サイトに反映されます。
 
 ## 対応ボード
 
+開発時の接続確認は[AP接続とシリアル観測](docs/development/ap-serial-observation.md)を参照。
+
 | ボード | 略号 | 表示 | 主な特徴 |
 |---|---|---|---|
 | CoreS3 + Stack-chan ベース | `cores3` | 320×240 IPS + touch | 標準。サーボ 2 軸、頭タッチ センサー、INA226 電池計 |
