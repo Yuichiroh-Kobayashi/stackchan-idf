@@ -72,17 +72,12 @@ jobs:
           git diff-index --quiet HEAD -- && echo "Working tree clean" || echo "Working tree dirty"
           echo "Current ref: ${GITHUB_REF}"
 
-      - name: Install Node.js (avatar DSL compiler)
+      - name: Install project-local Node runtime (avatar DSL compiler)
         shell: bash
-        # components/avatar_vm/CMakeLists.txt invokes `node tools/avatar_dsl/cli.mjs`
-        # at build time to compile the default avatar face DSL into the
-        # bytecode that gets embedded into the firmware. The espressif/idf
-        # Debian image does not ship Node, so install it from the distro repo
-        # (the compiler is plain ESM that only needs a recent v18+).
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends nodejs
-          node --version
+          apt-get install -y --no-install-recommends gpgv
+          python3 tools/build-env/node.py install
 
       - name: Apply M5Unified patches
         shell: bash
@@ -155,9 +150,9 @@ jobs:
           echo "=== Cleaning build-$BOARD ==="
           rm -rf "build-$BOARD"
           echo "=== Setting target for $BOARD ==="
-          make set-target BOARD="$BOARD"
+          python3 tools/build-env/node.py exec -- make set-target BOARD="$BOARD"
           echo "=== Building $BOARD ==="
-          make build BOARD="$BOARD"
+          python3 tools/build-env/node.py exec -- make build BOARD="$BOARD"
           echo "=== ccache stats ==="
           ccache --show-stats || true
           echo "=== Packing firmware for $BOARD ==="

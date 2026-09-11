@@ -183,3 +183,5 @@ Project Team) をはじめとする第三者コンポーネントの帰属表示
 **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** にまとめています。
 HTML 版 (Web フラッシャー・設定ページからも参照可):
 <https://ciniml.github.io/stackchan-idf/licenses.html>。
+
+Nodeの確認済み用途とproject-local実行は [Node環境](docs/development/node-toolchain.md) を参照してください。

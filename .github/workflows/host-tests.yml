@@ -105,3 +105,17 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
           ./build/jtts_test_vowels
+
+      - name: Install project-local Node runtime
+        run: python3 tools/build-env/node.py install
+
+      - name: Avatar DSL tests and preset generation
+        run: |
+          set -euo pipefail
+          python3 tools/build-env/node.py exec -- node tools/avatar_dsl/test/smoke.mjs
+          python3 tools/build-env/node.py exec -- node tools/avatar_dsl/test/round_trip.mjs
+          mkdir -p "$RUNNER_TEMP/dsl"
+          for preset in assets/*.avdsl; do
+            python3 tools/build-env/node.py exec -- node tools/avatar_dsl/cli.mjs \
+              "$preset" "$RUNNER_TEMP/dsl/$(basename "${preset%.avdsl}").avbc"
+          done

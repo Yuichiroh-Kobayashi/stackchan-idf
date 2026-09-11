@@ -15,10 +15,10 @@ target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_20)
 
 # --- default avatar face: compile the Lua-flavoured DSL to bytecode at build
 # time and embed the result so the VM has a baseline face even with no NVS
-# override. Both Node 18+ and the JS sources under tools/avatar_dsl/ must be
+# override. Both the project-local Node runtime and the JS sources under tools/avatar_dsl/ must be
 # available on the host running idf.py build (CI installs node before building).
 find_program(NODE_EXECUTABLE NAMES node REQUIRED
-    DOC "Node.js (>= 18) used to compile the avatar DSL at build time")
+    DOC "Node.js (tools/build-env/node-toolchain.json) used to compile the avatar DSL at build time")
 
 set(_AVATAR_DSL_DIR "${PROJECT_DIR}/tools/avatar_dsl")
 set(_AVATAR_DSL_SRC "${PROJECT_DIR}/assets/default_face.avdsl")
@@ -32,6 +32,7 @@ add_custom_command(
     OUTPUT "${_AVATAR_DSL_OUT}"
     COMMAND ${NODE_EXECUTABLE} "${_AVATAR_DSL_CLI}" "${_AVATAR_DSL_SRC}" "${_AVATAR_DSL_OUT}"
     DEPENDS "${_AVATAR_DSL_SRC}" ${_AVATAR_DSL_JS}
+        "${NODE_EXECUTABLE}" "${PROJECT_DIR}/tools/build-env/node-toolchain.json"
     COMMENT "[avatar_vm] compiling default_face.avdsl -> default_face.avbc"
     VERBATIM
 )

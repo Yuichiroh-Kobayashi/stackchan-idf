@@ -41,3 +41,11 @@ node_modules/
 components/jtts/test/host/*.wav
 components/jtts/generated/
 components/jtts/test/host/build/
+# Project-local verified runtime and download evidence.
+.tools/
+
+# Source configuration is not a build output.
+!tools/build-env/
+tools/build-env/*
+!tools/build-env/node.py
+!tools/build-env/node-toolchain.json

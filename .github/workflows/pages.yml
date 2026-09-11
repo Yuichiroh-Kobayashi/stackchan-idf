@@ -31,6 +31,7 @@ on:
       - 'assets/voices/**'
       - 'assets/voices.json'
       - '.github/workflows/pages.yml'
+      - 'tools/build-env/**'
   release:
     types: [published]
   workflow_dispatch:
@@ -58,13 +59,16 @@ jobs:
           # WASM build but checking everything keeps things simple.
           submodules: recursive
 
+      - name: Install project-local Node runtime
+        run: python3 tools/build-env/node.py install
+
       - name: Build avatar preview module (Emscripten/WASM)
         run: |
           set -euo pipefail
           # Same Docker image + script used locally (wasm/build.sh). Produces
           # build/avatar_web/avatar_module.js (single-file, wasm embedded) +
           # avatar.html (standalone shell with the DSL editor).
-          bash wasm/build.sh
+          python3 tools/build-env/node.py exec -- bash wasm/build.sh
           test -f build/avatar_web/avatar_module.js
           test -f build/avatar_web/avatar.html
 
@@ -81,7 +85,7 @@ jobs:
           # HTTP POST on the Wi-Fi page, BLE chr 0x21 chunked write here).
           # Without injection the page still works in file:// dev — the
           # DSL editor just reports "コンパイラ未起動".
-          node tools/avatar_dsl/inject.mjs \
+          python3 tools/build-env/node.py exec -- node tools/avatar_dsl/inject.mjs \
               tools/settings.html \
               _site/settings.html \
               "default=assets/default_face.avdsl" \
