@@ -8,6 +8,8 @@ ESP-IDF 5.5 / C++20。AI 音声対話 (OpenAI / Gemini / XiaoZhi)、BLE / Wi-Fi 
 
 ## Web Flasher / 設定ページ
 
+配布JavaScriptの出所と復元方法は[Web Flasher provenance](docs/web-flasher-provenance.md)を参照。
+
 GitHub Releases に置かれたファームウェアをブラウザから書き込めます (Chrome / Edge):
 
 - **書き込み**: <https://ciniml.github.io/stackchan-idf/>
