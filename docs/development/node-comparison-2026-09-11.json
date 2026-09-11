@@ -1,0 +1,64 @@
+{
+  "source_commit": "e9a7a848a9b546b980b7009d2816485f1ad5133e",
+  "baseline": {
+    "node": "24.18.1",
+    "npm": "11.16.0"
+  },
+  "candidate": {
+    "node": "24.21.0",
+    "npm": "11.19.0"
+  },
+  "runs_per_runtime": 2,
+  "all_commands_exit_zero": true,
+  "all_outputs_equal": true,
+  "outputs": {
+    "generated/aokko_face.avbc": {
+      "bytes": 853,
+      "sha256": "3a248c99d72188176799cddbadc2661bc551f91108840437bb346bf38fd78fb5"
+    },
+    "generated/default_face.avbc": {
+      "bytes": 1630,
+      "sha256": "3bb33bda9842e214893c8e44493c18cbf4bfc4bec0ee639aefb8fbd386ae84e5"
+    },
+    "generated/default_face.avbc.embedded": {
+      "bytes": 1634,
+      "sha256": "c3b127b89b3eb68baf0a3b43feb48953230e77b34a1adabd537ca1e8024cc352"
+    },
+    "generated/omega_mouth.avbc": {
+      "bytes": 1824,
+      "sha256": "e5a0b877329dc86acf47048da1c78351f70567056e0e44e1b3be03d7c41dd582"
+    },
+    "generated/settings.html": {
+      "bytes": 245638,
+      "sha256": "1223bcd30c5cd5da455b5e23c7563002686aa6e905f30475e5570e616f43e993"
+    },
+    "generated/settings_wifi.html": {
+      "bytes": 193660,
+      "sha256": "37b15acbca14ec2bf251c231031c0ab38dd9bd57901e9d683a586c0a47d85487"
+    },
+    "generated/settings_wifi.html.embedded": {
+      "bytes": 193665,
+      "sha256": "406658a30dc3e2a2744c6eb66c0924be9c6e9f83996822df964c17dd886a4e94"
+    },
+    "avatar_web/avatar.html": {
+      "bytes": 130698,
+      "sha256": "5a26bcb5a3898a3757f2193f55841dd1ded8496183116431a528796bde13dbbe"
+    },
+    "avatar_web/avatar_module.js": {
+      "bytes": 63472,
+      "sha256": "f383bb55d4e4f51d22261510ada9ca295f4cca1d8a33a5a180dc6a98769bcfe2"
+    },
+    "avatar_web/default_face.avbc": {
+      "bytes": 1630,
+      "sha256": "3bb33bda9842e214893c8e44493c18cbf4bfc4bec0ee639aefb8fbd386ae84e5"
+    },
+    "avatar_web/default_face_avbc.h": {
+      "bytes": 10536,
+      "sha256": "c8215e7092d26c1373bced67b00183b6e3ef75a7651ab4a34a5199a2ba879021"
+    },
+    "avatar_web/shell.processed.html": {
+      "bytes": 94160,
+      "sha256": "db06cf5d6eb220c296c9754839ecb7b2b9bdc527e3be812247fbcd15b5f49afb"
+    }
+  }
+}

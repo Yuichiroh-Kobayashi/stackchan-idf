@@ -45,7 +45,7 @@ target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_20)
 # the requirements-collection phase, so this MUST sit after the
 # idf_component_register() call.
 find_program(NODE_EXECUTABLE NAMES node REQUIRED
-    DOC "Node.js (>= 18) used to bundle the avatar DSL compiler into settings_wifi.html")
+    DOC "Node.js (tools/build-env/node-toolchain.json) used to bundle the avatar DSL compiler into settings_wifi.html")
 
 set(_SETTINGS_SRC "${CMAKE_CURRENT_SOURCE_DIR}/web/settings_wifi.html")
 set(_SETTINGS_OUT "${CMAKE_CURRENT_BINARY_DIR}/settings_wifi.html")
@@ -72,7 +72,8 @@ set(_SETTINGS_COMMON_JS "${PROJECT_DIR}/tools/settings_common.js")
 add_custom_command(
     OUTPUT "${_SETTINGS_OUT}"
     COMMAND ${NODE_EXECUTABLE} "${_DSL_INJECT}" "${_SETTINGS_SRC}" "${_SETTINGS_OUT}" ${_DSL_PRESETS}
-    DEPENDS "${_SETTINGS_SRC}" ${_DSL_PRESET_FILES} ${_DSL_JS} "${_SETTINGS_COMMON_JS}"
+    DEPENDS "${NODE_EXECUTABLE}" "${PROJECT_DIR}/tools/build-env/node-toolchain.json"
+        "${_SETTINGS_SRC}" ${_DSL_PRESET_FILES} ${_DSL_JS} "${_SETTINGS_COMMON_JS}"
     COMMENT "[wifi_config_service] injecting avatar DSL compiler + presets into settings_wifi.html"
     VERBATIM
 )
